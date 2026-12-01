@@ -70,6 +70,8 @@ def main():
             # Check to make sure the host and port match
             if src[0] != dest:
                 print(f"{src[0]} does not match dest: {dest}", file=sys.stderr)
+                err_pkt = struct.pack('>BBH', THEPROTO, ERRORop, EBADPORT)
+                s.sendto(err_pkt, src)
                 continue
             if src[1] != newport:
                 print(f"{src[1]} does not match new port: {newport}", file=sys.stderr)
@@ -96,7 +98,7 @@ def main():
             print(f"opcode(buf) ({opcode(buf)}) does not equal DATAop ({DATAop})", file=sys.stderr)
             continue
 
-        data = DATA(0, '').read(buf)		# this is ugly
+        data = DATA.read(buf)
            
         printinfo(buf, src)
        
