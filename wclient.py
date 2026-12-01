@@ -22,7 +22,7 @@ def main():
     print('Looking up address of {}... '.format(desthost), file=sys.stderr, end='')
     try:
         dest = gethostbyname(desthost)
-    except (GAIerror, herror) as mesg:     # GAIerror: error in gethostbyname()
+    except (gaierror, herror) as mesg:     # GAIerror: error in gethostbyname()
         errno,errstr=mesg.args
         print("\n   ", errstr, file=sys.stderr);
         return;
@@ -104,14 +104,15 @@ def main():
         # print('blocknum: ', data.blocknum())
         block = data.blocknum()
         print('received block', block, file=sys.stderr)
-       
+        is_last_block = False
         if expected_block == block:
+            expected_block += 1
             sys.stdout.buffer.write(data.databuf)
-        ack = ACK(expected_block)
+            if len(data.databuf) < MAXDATASIZE: 
+                is_last_block = True
+        ack = ACK(expected_block - 1)
         s.sendto(ack.write(), (dest, newport))
-        if expected_block == block:
-                   expected_block += 1
-        if len(data.databuf) < MAXDATASIZE: return
+        if is_last_block: return
 
 #################################################################       
 # prints packet type, length, protocol, source, etc
