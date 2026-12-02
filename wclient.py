@@ -6,7 +6,7 @@ import time
 def main():
     srcport = 0
     destport = SERVERPORT
-    filename = 'nofile'
+    filename = 'vanilla'
     desthost = 'ulam.cs.luc.edu'
     winsize  = 1
     latchport = 0
@@ -42,27 +42,42 @@ def main():
     
     ##########################################################
     # wait for handoff, send ACK[0]
-    
-    try:
-        (buf, src) = s.recvfrom(1024)
-        if src[0] == dest and len(buf) >= EHEADERSIZE:
-            if protocol(buf) == THEPROTO and opcode(buf) == ERRORop:
-                (err_code,) = struct.unpack_from('>H', buf, BASESIZE)
-                match err_code:
-                    case 1:
-                        print("Error code 1: packet from wrong port", file=sys.stderr)
-                    case 2:
-                        print("Error code 2: unknown protocol", file=sys.stderr)
-                    case 3:
-                        print("Error code 3: unknown opcode", file=sys.stderr)
-                    case 4:
-                        print("Error code 4: REQ for nonexistent file", file=sys.stderr)
-                    case 5:
-                        print("Error code 5: REQ for file with wrong permissions", file=sys.stderr)
+
+    req_send_time = time.monotonic()
+    max_req_retries = 20
+    req_retries = 0
+
+    while True:
+        try:
+            (buf, src) = s.recvfrom(1024)
+            if src[0] == dest and len(buf) >= EHEADERSIZE:
+                if protocol(buf) == THEPROTO and opcode(buf) == ERRORop:
+                    (err_code,) = struct.unpack_from('>H', buf, BASESIZE)
+                    match err_code:
+                        case 1:
+                            print("EBADPORT Error: packet from wrong port", file=sys.stderr)
+                        case 2:
+                            print("EBADPROTO Error: unknown protocol", file=sys.stderr)
+                        case 3:
+                            print("EBADOPCODE Error: unknown opcode", file=sys.stderr)
+                        case 4:
+                            print("ENOFILE Error: REQ for nonexistent file", file=sys.stderr)
+                        case 5:
+                            print("ENOPERM Error: REQ for file with wrong permissions", file=sys.stderr)
+                    return
+                elif protocol(buf) == THEPROTO and opcode(buf) == HANDOFFop:
+                    break
+        except TimeoutError:
+            if req_retries == max_req_retries:
+                print('Error: Exceeded max retires resending req', file=sys.stderr)
                 return
-    except TimeoutError:
-        print('hard timeout waiting for HANDOFF', file=sys.stderr)
-        return
+            if time.monotonic() - req_send_time >= INITTIMEOUT:
+                print("Warning: Too much time has passed waiting for handoff, resending req", file=sys.stderr)
+                s.sendto(reqbody, (dest, destport))
+                req_send_time = time.monotonic()
+                req_retries += 1
+            else:
+                continue
     
     # print('length of buf received: ', len(buf), file=sys.stderr)
     # print(buf, file=sys.stderr)
@@ -82,28 +97,44 @@ def main():
     # all DATA[N] must come from newport
 
     last_ack = ACK(0)
+    mismatch_hosts = []
+    mismatch_ports = []
+    dally_end = None
     
     while True:
+        if dally_end:
+            if dally_end - time.monotonic() <= 0:
+                return
+            else:
+                s.settimeout(dally_end - time.monotonic())
         try:
             (buf, src) = s.recvfrom(1024)
             
             # Check to make sure the host and port match
             if src[0] != dest:
-                print(f"{src[0]} does not match dest: {dest}", file=sys.stderr)
+                if src[0] not in mismatch_hosts:
+                    mismatch_hosts.append(src[0])
+                    print(f"Warning: {src[0]} does not match dest: {dest}", file=sys.stderr)
                 continue
+            else:
+                mismatch_hosts = []
             if src[1] != newport:
-                print(f"{src[1]} does not match new port: {newport}", file=sys.stderr)
+                if src[1] not in mismatch_ports:
+                    mismatch_ports.append(src[1])
+                    print(f"Warning: {src[1]} does not match new port: {newport}", file=sys.stderr)
                 err_pkt = struct.pack('>BBH', THEPROTO, ERRORop, EBADPORT)
                 s.sendto(err_pkt, src)
                 continue
+            else:
+                mismatch_ports = []
         except TimeoutError:
+            if dally_end:
+                return
             if time.monotonic() - send_time >= INITTIMEOUT:
                 s.sendto(last_ack.write(), (dest, newport))
                 send_time = time.monotonic()
-                print("Error: too much time has passed since last packet, resending last ack", file=sys.stderr)
+                print("Warning: Too much time has passed since last packet, resending last ack", file=sys.stderr)
             continue
-        #    print('timeout', file=sys.stderr)
-        #    return
         except:
            return
 
@@ -121,9 +152,7 @@ def main():
             continue
         if opcode(buf) != DATAop:
             if len(buf) >= EHEADERSIZE and opcode(buf) == ERRORop:
-                print("error here", file=sys.stderr)
-
-            # print(f"opcode(buf) ({opcode(buf)}) does not equal DATAop ({DATAop})", file=sys.stderr)
+                print(f"opcode(buf) ({opcode(buf)}) does not equal DATAop ({DATAop})", file=sys.stderr)
             continue
 
         data = DATA.read(buf)
@@ -134,22 +163,28 @@ def main():
         # print('blocknum: ', data.blocknum())
         block = data.blocknum()
         print('received block', block, file=sys.stderr)
-        is_last_block = False
         if expected_block == block:
             expected_block += 1
             sys.stdout.buffer.write(data.databuf)
             if len(data.databuf) < MAXDATASIZE: 
-                is_last_block = True
+                if dally_end is None:
+                    dally_end = time.monotonic() + 2 * INITTIMEOUT
+                    print("Starting DALLY", file=sys.stderr)
             ack = ACK(expected_block - 1)
             last_ack = ack
             s.sendto(ack.write(), (dest, newport))
             send_time = time.monotonic()
         else:
-            if time.monotonic() - send_time >= INITTIMEOUT:
+            if block == expected_block - 1:
+                print("Warning: Duplicate block, sending last ack", file=sys.stderr)
                 s.sendto(last_ack.write(), (dest, newport))
-                print("Error: too much time has passed since last good packet, resending last ack", file=sys.stderr)
                 send_time = time.monotonic()
-        if is_last_block: return
+            elif time.monotonic() - send_time >= INITTIMEOUT:
+                s.sendto(last_ack.write(), (dest, newport))
+                print("Warning: Too much time has passed since last good packet, resending last ack", file=sys.stderr)
+                send_time = time.monotonic()
+            else:
+                print("Warning: block does not match expected block, ignoring", file=sys.stderr)
 
 #################################################################       
 # prints packet type, length, protocol, source, etc
