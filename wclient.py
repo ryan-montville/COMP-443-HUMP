@@ -6,13 +6,15 @@ import time
 def main():
     srcport = 0
     destport = SERVERPORT
-    filename = 'vanilla'
+    filename = 'losedata2'
     desthost = 'ulam.cs.luc.edu'
     winsize  = 1
     latchport = 0
     expected_block = 1
     
     args = sys.argv
+
+    send_time = time.monotonic()
     
     if len(args) > 1: filename = args[1]
     if len(args) > 2: winsize = int(args[2])
@@ -58,10 +60,13 @@ def main():
     ack = ACK(0)
     ackbody = ack.write()
     s.sendto(ackbody, (dest, newport))
+    send_time = time.monotonic()
     
     ##########################################################
     # main loop: wait for each DATA[N] and send ACK[N] in response
     # all DATA[N] must come from newport
+
+    last_ack = ACK(0)
     
     while True:
         try:
@@ -70,15 +75,20 @@ def main():
             # Check to make sure the host and port match
             if src[0] != dest:
                 print(f"{src[0]} does not match dest: {dest}", file=sys.stderr)
-                err_pkt = struct.pack('>BBH', THEPROTO, ERRORop, EBADPORT)
-                s.sendto(err_pkt, src)
                 continue
             if src[1] != newport:
                 print(f"{src[1]} does not match new port: {newport}", file=sys.stderr)
+                err_pkt = struct.pack('>BBH', THEPROTO, ERRORop, EBADPORT)
+                s.sendto(err_pkt, src)
                 continue
         except TimeoutError:
-           print('timeout', file=sys.stderr)
-           return
+            if time.monotonic() - send_time >= INITTIMEOUT:
+                s.sendto(last_ack.write(), (dest, newport))
+                send_time = time.monotonic()
+                print("Error: too much time has passed since last packet, resending last ack", file=sys.stderr)
+            continue
+        #    print('timeout', file=sys.stderr)
+        #    return
         except:
            return
 
@@ -112,8 +122,15 @@ def main():
             sys.stdout.buffer.write(data.databuf)
             if len(data.databuf) < MAXDATASIZE: 
                 is_last_block = True
-        ack = ACK(expected_block - 1)
-        s.sendto(ack.write(), (dest, newport))
+            ack = ACK(expected_block - 1)
+            last_ack = ack
+            s.sendto(ack.write(), (dest, newport))
+            send_time = time.monotonic()
+        else:
+            if time.monotonic() - send_time >= INITTIMEOUT:
+                s.sendto(last_ack.write(), (dest, newport))
+                print("Error: too much time has passed since last good packet, resending last ack", file=sys.stderr)
+                send_time = time.monotonic()
         if is_last_block: return
 
 #################################################################       
