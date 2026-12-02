@@ -6,7 +6,7 @@ import time
 def main():
     srcport = 0
     destport = SERVERPORT
-    filename = 'losedata2'
+    filename = 'nofile'
     desthost = 'ulam.cs.luc.edu'
     winsize  = 1
     latchport = 0
@@ -45,6 +45,21 @@ def main():
     
     try:
         (buf, src) = s.recvfrom(1024)
+        if src[0] == dest and len(buf) >= EHEADERSIZE:
+            if protocol(buf) == THEPROTO and opcode(buf) == ERRORop:
+                (err_code,) = struct.unpack_from('>H', buf, BASESIZE)
+                match err_code:
+                    case 1:
+                        print("Error code 1: packet from wrong port", file=sys.stderr)
+                    case 2:
+                        print("Error code 2: unknown protocol", file=sys.stderr)
+                    case 3:
+                        print("Error code 3: unknown opcode", file=sys.stderr)
+                    case 4:
+                        print("Error code 4: REQ for nonexistent file", file=sys.stderr)
+                    case 5:
+                        print("Error code 5: REQ for file with wrong permissions", file=sys.stderr)
+                return
     except TimeoutError:
         print('hard timeout waiting for HANDOFF', file=sys.stderr)
         return
@@ -105,7 +120,10 @@ def main():
             print(f"protocol(buf) ({protocol(buf)}) does not equal THEPROTO ({THEPROTO})", file=sys.stderr)
             continue
         if opcode(buf) != DATAop:
-            print(f"opcode(buf) ({opcode(buf)}) does not equal DATAop ({DATAop})", file=sys.stderr)
+            if len(buf) >= EHEADERSIZE and opcode(buf) == ERRORop:
+                print("error here", file=sys.stderr)
+
+            # print(f"opcode(buf) ({opcode(buf)}) does not equal DATAop ({DATAop})", file=sys.stderr)
             continue
 
         data = DATA.read(buf)
