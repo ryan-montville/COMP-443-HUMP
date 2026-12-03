@@ -7,7 +7,7 @@ def main():
     destport = SERVERPORT
     filename = 'vanilla'
     desthost = 'ulam.cs.luc.edu'
-    winsize  = 1
+    winsize  = 5
     expected_block = 1
     
     args = sys.argv
@@ -110,22 +110,23 @@ def main():
                 s.settimeout(dally_end - time.monotonic())
         try:
             (buf, src) = s.recvfrom(1024)
+            srchost, srcport = src
             
             # Check to make sure the host and port match
-            if src[0] != dest:
-                if src[0] not in mismatch_hosts:
-                    mismatch_hosts.append(src[0])
-                    print(f"Warning: {src[0]} does not match dest: {dest}", file=sys.stderr)
+            if srchost != dest:
+                if srchost not in mismatch_hosts:
+                    mismatch_hosts.append(srchost)
+                    print(f"Warning: {srchost} does not match dest: {dest}", file=sys.stderr)
                 continue
             else:
                 mismatch_hosts = []
-            if src[1] != newport:
-                if src[1] not in mismatch_ports:
-                    mismatch_ports.append(src[1])
+            if srcport != newport:
+                if srcport not in mismatch_ports:
+                    mismatch_ports.append(srcport)
                     if req_retries > 0:
-                        print(f"Warning: {src[1]} does not match new port: {newport}. Most likely there are multiple server instances on multiple ports", file=sys.stderr)
+                        print(f"Warning: {srcport} does not match new port: {newport}. Most likely there are multiple server instances on multiple ports", file=sys.stderr)
                     else:
-                        print(f"Warning: {src[1]} does not match new port: {newport}", file=sys.stderr)
+                        print(f"Warning: {srcport} does not match new port: {newport}", file=sys.stderr)
                 err_pkt = struct.pack('>BBH', THEPROTO, ERRORop, EBADPORT)
                 s.sendto(err_pkt, src)
                 continue
