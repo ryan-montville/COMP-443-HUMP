@@ -6,7 +6,7 @@ import time
 def main():
     srcport = 0
     destport = SERVERPORT
-    filename = 'vanilla'
+    filename = 'nofile'
     desthost = 'ulam.cs.luc.edu'
     winsize  = 1
     latchport = 0
@@ -66,7 +66,11 @@ def main():
                             print("ENOPERM Error: REQ for file with wrong permissions", file=sys.stderr)
                     return
                 elif protocol(buf) == THEPROTO and opcode(buf) == HANDOFFop:
-                    break
+                    if len(buf) == 4:
+                        break
+                    else:
+                        print(f"Warning: Handoff is incorrect length: {len(buf)}", file=sys.stderr)
+                        continue
         except TimeoutError:
             if req_retries == max_req_retries:
                 print('Error: Exceeded max retires resending req', file=sys.stderr)
@@ -128,14 +132,15 @@ def main():
             else:
                 mismatch_ports = []
         except TimeoutError:
-            if dally_end:
+            if dally_end and time.monotonic() >= dally_end:
                 return
             if time.monotonic() - send_time >= INITTIMEOUT:
                 s.sendto(last_ack.write(), (dest, newport))
                 send_time = time.monotonic()
                 print("Warning: Too much time has passed since last packet, resending last ack", file=sys.stderr)
             continue
-        except:
+        except Exception as err:
+           print(f"Error: {err}", file=sys.stderr)
            return
 
         # proto = protocol(buf)
@@ -152,7 +157,10 @@ def main():
             continue
         if opcode(buf) != DATAop:
             if len(buf) >= EHEADERSIZE and opcode(buf) == ERRORop:
-                print(f"opcode(buf) ({opcode(buf)}) does not equal DATAop ({DATAop})", file=sys.stderr)
+                (err_code,) = struct.unpack_from('>H', buf, BASESIZE)
+                print(f"opcode ({opcode(buf)}) does not equal DATAop ({DATAop}). Error code {err_code}", file=sys.stderr)
+                return
+            print(f"Warning: Unexpected opcode: {opcode(buf)}", file=sys.stderr)
             continue
 
         data = DATA.read(buf)
