@@ -4,12 +4,10 @@ import sys
 import time
 
 def main():
-    srcport = 0
     destport = SERVERPORT
     filename = 'vanilla'
     desthost = 'ulam.cs.luc.edu'
     winsize  = 1
-    latchport = 0
     expected_block = 1
     
     args = sys.argv
@@ -24,12 +22,12 @@ def main():
     print('Looking up address of {}... '.format(desthost), file=sys.stderr, end='')
     try:
         dest = gethostbyname(desthost)
-    except (gaierror, herror) as mesg:     # GAIerror: error in gethostbyname()
+    except (gaierror, herror) as mesg:
         errno,errstr=mesg.args
         print("\n   ", errstr, file=sys.stderr);
         return;
     print("got it: " + dest, file=sys.stderr)
-    addr=(dest, destport)                  # a socket address
+    addr=(dest, destport)
     s = socket(AF_INET, SOCK_DGRAM)
     s.settimeout(INITTIMEOUT)             
     
@@ -37,7 +35,6 @@ def main():
     
     req = REQ(winsize, filename)
     reqbody = req.write()
-    # print('reqbody:', reqbody, file=sys.stderr)
     s.sendto(reqbody, (dest, destport))
     
     ##########################################################
@@ -83,8 +80,6 @@ def main():
             else:
                 continue
     
-    # print('length of buf received: ', len(buf), file=sys.stderr)
-    # print(buf, file=sys.stderr)
     h = HANDOFF()
     h = h.read(buf)
     newport = h.newport()
@@ -148,10 +143,6 @@ def main():
            print(f"Error: {err}", file=sys.stderr)
            return
 
-        # proto = protocol(buf)
-        # OPcode = opcode(buf)
-        srcport = src[1]
-
         # Check the packet size
         if len(buf) < DHEADERSIZE or len(buf) > DHEADERSIZE + MAXDATASIZE:
             print(f"Wrong packet length: {len(buf)}", file=sys.stderr)
@@ -172,8 +163,6 @@ def main():
            
         printinfo(buf, src)
        
-        #print(data)
-        # print('blocknum: ', data.blocknum())
         block = data.blocknum()
         print('received block', block, file=sys.stderr)
         if expected_block == block:
@@ -220,7 +209,7 @@ def printinfo(pktbuf, pktsrc):
     print('received packet: length={}, proto={}, opcode={}, source=({},{}), time={}'.format(
     	length, pkt_proto, pkt_opcode, pktsrc[0], pktsrc[1], time.time_ns() // 1000000), file=sys.stderr)
     if pkt_opcode == DATAop:
-        data = DATA.read(pktbuf)		# python static method from class DATA
+        data = DATA.read(pktbuf)
         print('    DATA packet, block={}'.format(data.blocknum()), file=sys.stderr)
     
 
