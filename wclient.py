@@ -5,7 +5,8 @@ import time
 
 def main():
     destport = SERVERPORT
-    filename = 'vanilla'
+    files = ["vanilla", "dupdata2", "losedata2", "marspacket", "badopcode", "nofile", "lose", "spray", "delay", "reorder"]
+    filename = files[0]
     desthost = 'ulam.cs.luc.edu'
     winsize  = 5
     expected_block = 1
