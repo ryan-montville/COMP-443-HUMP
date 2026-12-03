@@ -6,7 +6,7 @@ import time
 def main():
     srcport = 0
     destport = SERVERPORT
-    filename = 'nofile'
+    filename = 'vanilla'
     desthost = 'ulam.cs.luc.edu'
     winsize  = 1
     latchport = 0
@@ -104,6 +104,8 @@ def main():
     mismatch_hosts = []
     mismatch_ports = []
     dally_end = None
+
+    out_of_order_blocks = {}
     
     while True:
         if dally_end:
@@ -125,7 +127,10 @@ def main():
             if src[1] != newport:
                 if src[1] not in mismatch_ports:
                     mismatch_ports.append(src[1])
-                    print(f"Warning: {src[1]} does not match new port: {newport}", file=sys.stderr)
+                    if req_retries > 0:
+                        print(f"Warning: {src[1]} does not match new port: {newport}. Most likely there are multiple server instances on multiple ports", file=sys.stderr)
+                    else:
+                        print(f"Warning: {src[1]} does not match new port: {newport}", file=sys.stderr)
                 err_pkt = struct.pack('>BBH', THEPROTO, ERRORop, EBADPORT)
                 s.sendto(err_pkt, src)
                 continue
@@ -172,16 +177,26 @@ def main():
         block = data.blocknum()
         print('received block', block, file=sys.stderr)
         if expected_block == block:
-            expected_block += 1
             sys.stdout.buffer.write(data.databuf)
             if len(data.databuf) < MAXDATASIZE: 
                 if dally_end is None:
                     dally_end = time.monotonic() + 2 * INITTIMEOUT
                     print("Starting DALLY", file=sys.stderr)
+            expected_block += 1
+            while expected_block in out_of_order_blocks:
+                buffered_data = out_of_order_blocks.pop(expected_block)
+                sys.stdout.buffer.write(buffered_data)
+                if len(buffered_data) < MAXDATASIZE:
+                    if dally_end is None:
+                        dally_end = time.monotonic() + 2 * INITTIMEOUT
+                        print("Starting DALLY", file=sys.stderr)
+                expected_block += 1
             ack = ACK(expected_block - 1)
             last_ack = ack
             s.sendto(ack.write(), (dest, newport))
             send_time = time.monotonic()
+        elif expected_block < block < expected_block + winsize:
+            out_of_order_blocks[block] = data.databuf
         else:
             if block == expected_block - 1:
                 print("Warning: Duplicate block, sending last ack", file=sys.stderr)
@@ -192,7 +207,7 @@ def main():
                 print("Warning: Too much time has passed since last good packet, resending last ack", file=sys.stderr)
                 send_time = time.monotonic()
             else:
-                print("Warning: block does not match expected block, ignoring", file=sys.stderr)
+                print(f"Warning: block {block} does not match expected block {expected_block}, ignoring", file=sys.stderr)
 
 #################################################################       
 # prints packet type, length, protocol, source, etc
